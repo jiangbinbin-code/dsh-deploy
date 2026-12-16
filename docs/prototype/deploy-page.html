@@ -168,7 +168,7 @@
     <div class="brand"><span class="mark">D</span> 部署管理</div>
     <div class="sep"></div>
     <div class="field"><label>工作区</label>
-      <select class="select"><option>mktms</option><option>yrjjtms</option><option>axtynwms</option></select>
+      <select class="select"><option>demo-app</option><option>demo-tms</option><option>demo-wms</option></select>
     </div>
     <div class="field"><label>环境</label>
       <div class="segmented"><button class="on">测试</button><button>生产</button></div>
@@ -190,13 +190,13 @@
       <section class="card" style="display:flex;flex-direction:column;min-height:0">
         <div class="card-head"><h3>主机与项目</h3><span class="count">3 组 / 5 台</span></div>
         <div class="cfg-list">
-          <div style="padding:6px 9px 3px;color:#98a2b3;font-size:10.5px;font-weight:700;letter-spacing:.3px">测试 · mktms</div>
-          <div class="cfg on"><span class="name">tms_test_app</span><span class="env">已挂载</span><span class="path">root@10.52.127.225 · 指纹已确认</span></div>
-          <div style="padding:6px 9px 3px;color:#98a2b3;font-size:10.5px;font-weight:700;letter-spacing:.3px">生产 · mktms</div>
-          <div class="cfg"><span class="name">tms_prod_app_01</span><span class="env">未挂载</span><span class="path">root@10.52.127.218 · 指纹已确认</span></div>
-          <div class="cfg"><span class="name">tms_prod_app_02</span><span class="env">未挂载</span><span class="path">root@10.52.127.219 · 指纹待确认</span></div>
-          <div style="padding:6px 9px 3px;color:#98a2b3;font-size:10.5px;font-weight:700;letter-spacing:.3px">测试 · yrjjtms</div>
-          <div class="cfg"><span class="name">yrjjtms-test</span><span class="env">未挂载</span><span class="path">user@172.30.30.16 · 密码</span></div>
+          <div style="padding:6px 9px 3px;color:#98a2b3;font-size:10.5px;font-weight:700;letter-spacing:.3px">测试 · demo-app</div>
+          <div class="cfg on"><span class="name">demo-test-app</span><span class="env">已挂载</span><span class="path">root@10.0.0.225 · 指纹已确认</span></div>
+          <div style="padding:6px 9px 3px;color:#98a2b3;font-size:10.5px;font-weight:700;letter-spacing:.3px">生产 · demo-app</div>
+          <div class="cfg"><span class="name">prod-app-01</span><span class="env">未挂载</span><span class="path">root@10.0.0.218 · 指纹已确认</span></div>
+          <div class="cfg"><span class="name">prod-app-02</span><span class="env">未挂载</span><span class="path">root@10.0.0.219 · 指纹待确认</span></div>
+          <div style="padding:6px 9px 3px;color:#98a2b3;font-size:10.5px;font-weight:700;letter-spacing:.3px">测试 · demo-tms</div>
+          <div class="cfg"><span class="name">demo-tms-test</span><span class="env">未挂载</span><span class="path">user@10.0.0.16 · 密码</span></div>
         </div>
         <div class="rail-actions"><button class="btn">＋ 新建配置</button><button class="btn">复制</button></div>
       </section>
@@ -204,7 +204,7 @@
       <section class="card">
         <div class="card-head"><h3>最近运行</h3><span class="count">7 天</span></div>
         <div class="cfg-list">
-          <div class="cfg"><span class="name">#20261216-1353 成功</span><span class="env">测试</span><span class="path">4分12秒 · mktms.jar</span></div>
+          <div class="cfg"><span class="name">#20261216-1353 成功</span><span class="env">测试</span><span class="path">4分12秒 · demo-app.jar</span></div>
           <div class="cfg"><span class="name">#20261215-1021 失败</span><span class="env prod">生产</span><span class="path">上传中断 · 已保留 .bak</span></div>
         </div>
       </section>
@@ -222,7 +222,7 @@
               <div class="cmd"><span class="n">1</span><span>mvn clean package -DskipTests</span><button class="x">×</button></div>
             </div>
           </div>
-          <div class="row"><label>产生产物 <b>*</b></label><input class="input" value="target/mktms.jar" /></div>
+          <div class="row"><label>产生产物 <b>*</b></label><input class="input" value="target/demo-app.jar" /></div>
           <div class="row"><label>排除规则</label><input class="input" value="*-sources.jar" /></div>
         </div>
       </section>
@@ -232,12 +232,12 @@
         <p class="hint">JumpServer 走一次性连接令牌，不保存目标机密码；SSH 直连无需堡垒机。</p>
         <div class="grid three">
           <div class="row"><label>类型</label><select class="select"><option>JumpServer</option><option>SSH 直连</option></select></div>
-          <div class="row"><label>实例</label><select class="select"><option>jms-oa（10.52.127.18）</option></select></div>
+          <div class="row"><label>实例</label><select class="select"><option>jms-oa（10.0.0.18）</option></select></div>
           <div class="row"><label>KoKo 端口</label><input class="input" value="2222" /></div>
         </div>
         <div class="grid" style="margin-top:9px">
-          <div class="row"><label>资产</label><select class="select"><option>tms_test_app（10.52.127.225）</option></select></div>
-          <div class="row"><label>系统账号</label><select class="select"><option>TMS → root</option></select></div>
+          <div class="row"><label>资产</label><select class="select"><option>demo-test-app（10.0.0.225）</option></select></div>
+          <div class="row"><label>系统账号</label><select class="select"><option>deploy → deploy</option></select></div>
         </div>
         <div class="divider"></div>
         <div class="chips">
@@ -253,12 +253,12 @@
         <p class="hint">覆盖前自动保留 <code>.bak.时间戳</code>；上传先落临时文件再原子替换。</p>
         <div class="grid three">
           <div class="row"><label>远端目录 <b>*</b></label><input class="input" value="/opt/app" /></div>
-          <div class="row"><label>文件名 <b>*</b></label><input class="input" value="mktms.jar" /></div>
+          <div class="row"><label>文件名 <b>*</b></label><input class="input" value="demo-app.jar" /></div>
           <div class="row"><label>分片大小（MB）</label><input class="input" value="100" /></div>
         </div>
         <div class="grid" style="margin-top:9px">
           <div class="row"><label>启动脚本</label><input class="input" value="./start.sh" /></div>
-          <div class="row"><label>进程关键字</label><input class="input" value="mktms.jar" /></div>
+          <div class="row"><label>进程关键字</label><input class="input" value="demo-app.jar" /></div>
         </div>
       </section>
 
@@ -300,10 +300,10 @@
 
       <pre class="log"><span class="k">$</span> mvn clean package -DskipTests
 <span class="dim">[INFO]</span> BUILD SUCCESS (42.1s)
-<span class="k">artifact</span> target/mktms.jar 322.0 MB
+<span class="k">artifact</span> target/demo-app.jar 322.0 MB
 <span class="k">sha256</span> 9f2c4a1b7d3e… (已记录)
-<span class="k">target</span> tms_test_app 旧 PID [8821]
-<span class="k">backup</span> mktms.jar.bak.20261216140812
+<span class="k">target</span> demo-test-app 旧 PID [8821]
+<span class="k">backup</span> demo-app.jar.bak.20261216140812
 <span class="k">upload</span> 流式传输 118/322 MB · 3.2 MB/s · 剩余 63s
 <span class="warn">注</span> 无单文件大小上限；断点续传已启用
 </pre>
@@ -329,7 +329,7 @@
     <span>dsh-deploy 0.1.0</span><span>·</span>
     <span>通道 JumpServer jms-oa</span><span>·</span>
     <span>上次成功 2026-12-16 13:53</span><span>·</span>
-    <span>本会话已授权：tms_test_app · 命令 + 传输</span>
+    <span>本会话已授权：demo-test-app · 命令 + 传输</span>
     <span class="grow"></span>
     <span>运行记录保留 30 天</span>
   </footer>
@@ -339,7 +339,7 @@
 <div class="overlay" id="fp-overlay">
   <div class="modal">
     <h3>确认主机指纹</h3>
-    <p>首次连接 <b>tms_prod_app_02（10.52.127.219）</b>，请与运维核对指纹后再继续。</p>
+    <p>首次连接 <b>prod-app-02（10.0.0.219）</b>，请与运维核对指纹后再继续。</p>
     <div class="warnbox" style="background:#f8fafc;color:#1c2230;font:11.5px/1.7 ui-monospace,Consolas,monospace">
       SHA256:q3Zt9x7pKmW2vLb8Nf4cY1sR6hD0aE5gJ<br>T7uQ2wZxVbNm
     </div>
@@ -352,7 +352,7 @@
 <div class="overlay" id="prod-overlay">
   <div class="modal">
     <h3>部署到生产环境</h3>
-    <p>将覆盖 <b>tms_prod_app_01/02</b> 的 mktms.jar 并重启服务，过程中会有短暂中断。</p>
+    <p>将覆盖 <b>prod-app-01/02</b> 的 demo-app.jar 并重启服务，过程中会有短暂中断。</p>
     <div class="warnbox">生产环境部署会保留 <code>.bak</code> 备份，回滚需手动执行。</div>
     <div class="row"><label>输入确认词 <b>DEPLOY-PROD</b></label><input class="input" placeholder="DEPLOY-PROD" /></div>
     <div class="actions"><button class="btn">取消</button><button class="btn primary">确认部署</button></div>

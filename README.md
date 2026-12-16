@@ -22,11 +22,11 @@
   "instances": {
     "jms-oa": {
       "kind": "jumpserver",
-      "baseUrl": "https://10.52.127.18",
+      "baseUrl": "https://10.0.0.18",
       "session": "deploy/jms-oa-session",   // 凭据名，内容为浏览器 Cookie 串
       "sshPort": 2222,
       "insecureTls": true,
-      "defaults": { "account": "TMS" }
+      "defaults": { "account": "deploy" }
     },
     "office-ssh": {
       "kind": "ssh",
@@ -59,14 +59,14 @@
       "build": [
         { "kind": "command", "run": "mvn clean package -DskipTests" }
       ],
-      "artifact": { "pick": ["target/mktms.jar"] },
+      "artifact": { "pick": ["target/demo-app.jar"] },
       "targets": [
         {
-          "asset": "10.52.127.225",
-          "account": "TMS",
+          "asset": "10.0.0.225",
+          "account": "deploy",
           "remoteDir": "/opt/app",
-          "fileName": "mktms.jar",
-          "processKeyword": "mktms.jar"
+          "fileName": "demo-app.jar",
+          "processKeyword": "demo-app.jar"
         }
       ],
       "activate": {
@@ -98,10 +98,10 @@ npm test          # 纯逻辑单测，不连任何服务器
 | 项 | 证据 | 结论 |
 |---|---|---|
 | JumpServer 连接令牌 | `POST /api/v1/authentication/connection-token/` → 201（TTL 299s、一次性）；`JMS-<id>` 登 KoKo 2222 → 0.87s 拿到 root shell | **MFA 不拦令牌消费**，A3 + 令牌可全自动 |
-| SSH 直连 | 172.30.30.14：密码认证建链、`mkdir`、SFTP 上传、远端 `sha256sum` 与本地一致、`rm -rf` 清理 | 传输层可用 |
-| 主机指纹 TOFU | 首次连接记录 `172.30.30.14:22`；未知主机默认拒绝并给出指纹；指纹变更硬失败 | 不再裸连 |
-| 构建链路 | mktms `mvn clean package`（JAVA_HOME 指向 JDK 17）58s，产物 307.8 MB，SHA-256 计算完成 | 构建 + 产物链路成立 |
-| 版本探测 | mktms → `svn 850333`（工作副本根在上一层）；本仓库 → git sha | 子目录也能取到 |
+| SSH 直连 | 10.0.0.14：密码认证建链、`mkdir`、SFTP 上传、远端 `sha256sum` 与本地一致、`rm -rf` 清理 | 传输层可用 |
+| 主机指纹 TOFU | 首次连接记录 `10.0.0.14:22`；未知主机默认拒绝并给出指纹；指纹变更硬失败 | 不再裸连 |
+| 构建链路 | demo-app `mvn clean package`（JAVA_HOME 指向 JDK 17）58s，产物 307.8 MB，SHA-256 计算完成 | 构建 + 产物链路成立 |
+| 版本探测 | demo-app → `svn 850333`（工作副本根在上一层）；本仓库 → git sha | 子目录也能取到 |
 | 页面组件 | 桩宿主加载真实 `client.js`：注册 `main:dsh-deploy` + `sidebar.panellist`，渲染出配置/表单/预检/历史，无运行时错误；授权门禁与历史展开用真实点击验证 | 客户端逻辑可用 |
 
 ### 未验证（需要环境或授权）
@@ -132,16 +132,16 @@ curl -s http://127.0.0.1:61196/deploy/state | head -c 300   # 应返回 hosts/pr
   "version": 1,
   "hosts": [
     { "id": "h1", "name": "test-app", "kind": "ssh",
-      "host": "172.30.30.14", "port": 22, "username": "user",
+      "host": "10.0.0.14", "port": 22, "username": "user",
       "credential": "deploy/test-ssh", "acceptNewHost": true },
-    { "id": "h2", "name": "mktms-test", "kind": "jumpserver",
-      "infra": "jms-oa", "asset": "10.52.127.225", "account": "TMS" }
+    { "id": "h2", "name": "demo-app-test", "kind": "jumpserver",
+      "infra": "jms-oa", "asset": "10.0.0.225", "account": "deploy" }
   ],
   "profiles": [
-    { "id": "p1", "name": "mktms · 测试", "hostId": "h2", "env": "test",
+    { "id": "p1", "name": "demo-app · 测试", "hostId": "h2", "env": "test",
       "build": [{ "kind": "command", "run": "mvn clean package -DskipTests" }],
-      "artifact": "target/mktms.jar", "remoteDir": "/opt/app", "fileName": "mktms.jar",
-      "startCmd": "./start.sh", "processKeyword": "mktms.jar", "chunkSizeMB": 100 }
+      "artifact": "target/demo-app.jar", "remoteDir": "/opt/app", "fileName": "demo-app.jar",
+      "startCmd": "./start.sh", "processKeyword": "demo-app.jar", "chunkSizeMB": 100 }
   ],
   "runs": []
 }

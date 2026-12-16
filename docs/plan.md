@@ -170,22 +170,22 @@ JumpServer 的二次认证发生在**登录**，访问密钥是**另一套凭据
 
 **`deploy init`（多项目的真正减负点）**：扫描工作区自动识别 `pom.xml` / `build.gradle` / `package.json` / `pyproject.toml` / `Dockerfile`，生成候选 profile，人确认后写入。新项目接入从「读一遍文档」变成「回答 3 个问题」。
 
-#### 6.1 首个验收项目 mktms（实测事实，2026-12-16）
+#### 6.1 首个验收项目 demo-app（实测事实，2026-12-16）
 
 | 项 | 实测 |
 |---|---|
-| 路径 / 版本库 | `D:\A-vtra\code\mktms\trunk\mktms`，**SVN**（`svn://svn.vtradex.net/repos/mktms`，r850333），非 Git |
-| 技术栈 | Maven + Spring Boot（`thorn-forest` 2.0.3-SNAPSHOT），artifactId `mktms` |
-| 产物 | `target/mktms.jar`（Spring Boot repackage，`finalName=${project.name}`）≈ **322 MB**；同目录还有 3 MB 的薄包与 sources 包 |
-| 激活方式 | 远端 `./start.sh` + 进程关键字轮询（与 yrjjtms 同构） |
+| 路径 / 版本库 | `D:\\work\\demo-app Git |
+| 技术栈 | Maven + Spring Boot（`thorn-forest` 2.0.3-SNAPSHOT），artifactId `demo-app` |
+| 产物 | `target/demo-app.jar`（Spring Boot repackage，`finalName=${project.name}`）≈ **322 MB**；同目录还有 3 MB 的薄包与 sources 包 |
+| 激活方式 | 远端 `./start.sh` + 进程关键字轮询（与 demo-tms 同构） |
 | 现有部署配置 | **暂无** `.claude/deploy-envs.json` → M1 即首次接入，可直出新格式，无迁移负担 |
-| 页面编译 | 同组织 yrjjtms 用 `tf-configurator-cli.bat`（`deploy-test` → `deploy` + license）；mktms 资源目录为 `config/page`、`config/pageWorkflow`，**from/to 待确认** |
+| 页面编译 | 同组织 demo-tms 用 `configurator-cli.bat`（`deploy-test` → `deploy` + license）；demo-app 资源目录为 `config/page`、`config/pageWorkflow`，**from/to 待确认** |
 
 **这四条直接改变了设计**：
 
 1. **版本信息要抽象**：manifest 里的 `commit sha` 改为 `VcsProvider`（git / svn / none），svn 取 `svn info --show-item revision`。
 2. **大产物是主风险**：322 MB × N 台 × 串行，堡垒机 SFTP 常见 1–5 MB/s，单台 1–5 分钟；MFA 会话可能撑不住 → 必须「同哈希跳过 / 偏移续传 / `.new` 原子替换」。
-3. **构建是命令序列，不是 Maven 假设**：页面编译（tf-configurator）是配方里的第一步，不能写死在引擎里。
+3. **构建是命令序列，不是 Maven 假设**：页面编译（configurator）是配方里的第一步，不能写死在引擎里。
 4. **产物选择要显式**：`target/*.jar` 会同时命中胖包、薄包、sources 包 → 配方必须写死文件名或排除规则。
 
 **隔离**：每个项目独立运行记录与历史；工具接口一律带项目路径，绝不跨项目猜测。
@@ -272,15 +272,15 @@ JumpServer 的二次认证发生在**登录**，访问密钥是**另一套凭据
 
 ## 13. M0 实测结果（2026-12-16，只读）
 
-实例：`https://10.52.127.18/`，**v5.2.1-ce**（社区版，XPACK 未启用，Lina UI）。API 走 `/api/v1`；`/api/v2` 不存在。
+实例：`https://10.0.0.18/`，**v5.2.1-ce**（社区版，XPACK 未启用，Lina UI）。API 走 `/api/v1`；`/api/v2` 不存在。
 
 | 项 | 实测 | 对设计的影响 |
 |---|---|---|
 | 认证 | 全局 MFA 关闭（`SECURITY_MFA_AUTH=0`），**用户级 MFA 开启（otp）**；`SECURITY_MFA_VERIFY_TTL=3600` | MFA 是「用户属性 + 实例策略」的组合，必须探测后记录，不能硬编码 |
 | 会话 | `SESSION_EXPIRE_AT_BROWSER_CLOSE=true`，`SECURITY_MAX_IDLE_TIME=180` 分钟 | 会话是短命的，断点续跑必须做 |
-| 目标资产 | `tms_test_app` / 10.52.127.225，协议 **ssh + sftp（均 22）**，`sftp_home=/tmp` | SFTP 落点被限制在 `/tmp`，装到 `/opt` 需要第二跳 |
-| 授权账号 | `TMS`，**username=root**，密码型密钥；动作 connect/upload/download/delete/share，无工单门禁 | 部署以 root 执行；权限足够但风险高 |
-| 上传限制 | **`FILE_UPLOAD_SIZE_LIMIT_MB=200`**，而 mktms 产物 **322 MB** | **单包直传会被拒**：需分片、或走直连、或先压缩拆分 |
+| 目标资产 | `demo-test-app` / 10.0.0.225，协议 **ssh + sftp（均 22）**，`sftp_home=/tmp` | SFTP 落点被限制在 `/tmp`，装到 `/opt` 需要第二跳 |
+| 授权账号 | `deploy`，**username=root**，密码型密钥；动作 connect/upload/download/delete/share，无工单门禁 | 部署以 root 执行；权限足够但风险高 |
+| 上传限制 | **`FILE_UPLOAD_SIZE_LIMIT_MB=200`**，而 demo-app 产物 **322 MB** | **单包直传会被拒**：需分片、或走直连、或先压缩拆分 |
 | 命令执行 | `SECURITY_COMMAND_EXECUTION=true`；黑名单 `reboot/shutdown/poweroff/halt/dd/half/top` | 重启脚本不能出现这些词（`./start.sh` 安全） |
 | 连接令牌 | `CONNECTION_TOKEN_REUSABLE=false` | 一次性令牌，每次连接都要新申请 |
 | 作业中心 | `/api/v1/ops/jobs/` 200、`/api/v1/ops/job-executions/` 200（空列表） | T3 通道可读；实际执行待验证 |
@@ -293,7 +293,7 @@ JumpServer 的二次认证发生在**登录**，访问密钥是**另一套凭据
 |---|---|---|
 | **R1：MFA 是否拦连接令牌** | `POST /api/v1/authentication/connection-token/`（`asset` + `account` + `connect_method=ssh_client`）→ **201**，`value` 16 位，TTL **299 秒**，`is_reusable=false`，`acl.requirements={}`、`mfa_methods=[]`；随后用 `JMS-<token-id>` 登录 KoKo `:2222` → **0.87 秒连接成功，无 OTP 挑战**，拿到 root shell | **MFA 不拦令牌消费**。A3（Web 会话）+ 连接令牌 = 全自动，人只需在建会话时输一次 OTP |
 | **T3：作业中心执行** | `POST /api/v1/ops/adhocs/` → **201**（有 `ops.add_adhoc` 权限）；`POST /api/v1/ops/jobs/` → **400 `is_periodic: 需要周期或定期设置`** | 作业模型强制「周期或定期」，**不能用来做一次性快速命令**；T3 需另找执行端点，M1 再定 |
-| 环境 | 连接横幅 `Connecting to TMS(root)@10.52.127.225`；`id` → `uid=0(root)`；`hostname` → `tms_test_app`；内核 `4.18.0-240.el8`（RHEL/CentOS 8） | T2 两跳可用：SFTP 落 `/tmp` → shell 里 `mv` + 重启 |
+| 环境 | 连接横幅 `Connecting to deploy(root)@10.0.0.225`；`id` → `uid=0(root)`；`hostname` → `demo-test-app`；内核 `4.18.0-240.el8`（RHEL/CentOS 8） | T2 两跳可用：SFTP 落 `/tmp` → shell 里 `mv` + 重启 |
 
 **清理**：探测建的 adhoc 模板已删除（204，列表回到 0）；连接令牌是一次性的且 5 分钟内过期，删除接口返回 403（无删除权限），但已被消费即失效，无残留。
 

@@ -242,14 +242,14 @@ test('jumpserver preflight fails on a missing account and warns on no sftp', () 
   const summary = summarize(jumpserverChecks({
     sessionUser: { name: 'u' },
     asset: { name: 'a', address: '1.1.1.1' },
-    detail: { permed_accounts: [{ name: 'TMS', username: 'root' }], permed_protocols: [{ name: 'ssh' }] },
+    detail: { permed_accounts: [{ name: 'deploy', username: 'root' }], permed_protocols: [{ name: 'ssh' }] },
     accountName: 'OPS',
   }))
   assert.equal(summary.ok, false)
   assert.ok(summary.failed.includes('系统账号'))
   assert.ok(summary.warned.includes('SFTP 协议'))
 
-  const dead = summarize(jumpserverChecks({ sessionUser: null, asset: null, detail: null, accountName: 'TMS' }))
+  const dead = summarize(jumpserverChecks({ sessionUser: null, asset: null, detail: null, accountName: 'deploy' }))
   assert.ok(dead.failed.includes('堡垒机会话'))
   assert.ok(dead.failed.includes('资产可见'))
 })
@@ -362,7 +362,7 @@ test('describePlan lists build, artifact and targets without touching anything',
       infra: 'x',
       build: [{ kind: 'command', run: 'mvn clean package -DskipTests' }],
       artifact: { pick: ['target/app.jar'] },
-      targets: [{ asset: '10.0.0.1', account: 'TMS', remoteDir: '/opt/app', fileName: 'app.jar' }],
+      targets: [{ asset: '10.0.0.1', account: 'deploy', remoteDir: '/opt/app', fileName: 'app.jar' }],
       activate: { kind: 'nohup', options: { startCmd: './start.sh' } },
     },
     infra: { kind: 'jumpserver', baseUrl: 'https://jms' },
