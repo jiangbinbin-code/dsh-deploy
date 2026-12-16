@@ -1,0 +1,5 @@
+# dsh-deploy bundle patch: inserts the plugin row into the profile roster.
+# Applied as a profile bundle layer (the `dsh.bundle.patch` manifest field).
+- insert:
+    - id: dsh-deploy
+      name: dsh-deploy

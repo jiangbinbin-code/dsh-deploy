@@ -1,0 +1,39 @@
+{
+  "name": "dsh-deploy",
+  "version": "0.1.0",
+  "description": "Workspace-scoped deployment plugin for DeepSeek Harness: build, package, ship and activate a project on a target server, either directly over SSH or through a JumpServer bastion with a connection token.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "slots"
+      ],
+      "platform": "web"
+    }
+  },
+  "files": [
+    "lib/**/*.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.3",
+    "node": ">=24.9.0"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none \"test/*.test.js\""
+  },
+  "dependencies": {
+    "ssh2": "^1.15.0"
+  }
+}
