@@ -248,8 +248,10 @@ window.__ModuleLoader__.load({
     }
 
     function PanelIcon() {
-      return h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6 }, title: '部署管理' },
-        h('span', { 'aria-hidden': true, style: { fontSize: 14 } }, '⇪'), '部署')
+      // The panellist row draws the registered label itself; the component only
+      // supplies the glyph, otherwise the row would read "部署 部署".
+      return h('span', { style: { display: 'inline-flex', alignItems: 'center' }, title: '部署管理' },
+        h('span', { 'aria-hidden': true, style: { fontSize: 14 } }, '⇪'))
     }
 
     return {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-deploy",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Workspace-scoped deployment plugin for DeepSeek Harness: build, package, ship and activate a project on a target server, either directly over SSH or through a JumpServer bastion with a connection token.",
   "type": "module",
   "main": "lib/index.js",
