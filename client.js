@@ -73,6 +73,20 @@ window.__ModuleLoader__.load({
       return Object.entries(value || {}).map(([key, item]) => `${key}=${item}`).join(', ')
     }
 
+    function hostSystemLabel(host) {
+      return host && host.kind === 'ssh' && host.os === 'windows' ? ' · Windows' : ''
+    }
+
+    function displayRemotePath(profile, host) {
+      const dir = profile.remoteDir || '未设置目录'
+      const name = profile.fileName || ''
+      if (!name) return dir
+      if (host && host.kind === 'ssh' && host.os === 'windows') {
+        return `${dir.replace(/[\\/]+$/, '')}\\${name}`
+      }
+      return `${dir.replace(/\/+$/, '')}/${name}`
+    }
+
     async function api(path, options) {
       const res = await fetch(path, { credentials: 'same-origin', headers: { 'content-type': 'application/json' }, ...options })
       const text = await res.text()
@@ -81,10 +95,10 @@ window.__ModuleLoader__.load({
       return json
     }
 
-    function Field({ label, value, onChange, placeholder }) {
+    function Field({ label, value, onChange, placeholder, type = 'text' }) {
       return h('div', { style: { marginBottom: 8 } },
         h('label', { style: S.lbl }, label),
-        h('input', { style: S.input, value: value ?? '', placeholder, onChange: event => onChange(event.target.value) }))
+        h('input', { style: S.input, type, value: value ?? '', placeholder, onChange: event => onChange(event.target.value) }))
     }
 
     function Picker({ label, value, options, onChange }) {
@@ -96,45 +110,149 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------- components
 
-    function HostRow({ item, onAuthorize, onForget }) {
-      const subtitle = item.kind === 'ssh' ? `${item.host}:${item.port ?? 22}` : `${item.asset}/${item.account}`
-      const trust = item.kind === 'ssh' ? (item.trusted ? '指纹已确认' : '指纹待确认') : '令牌通道'
-      return h('div', { style: { padding: '6px 8px', borderRadius: 6 } },
-        h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', fontSize: 12.5 } },
-          h('span', { style: { flex: 1 } }, item.name),
-          h('span', { style: S.chip }, item.kind === 'ssh' ? 'SSH' : 'JMS')),
-        h('div', { style: { fontSize: 11, opacity: 0.65 } }, subtitle),
-        h('div', { style: { display: 'flex', gap: 6, marginTop: 3, fontSize: 11, alignItems: 'center' } },
-          h('span', { style: { opacity: 0.7 } }, trust),
-          h('div', { style: { flex: 1 } }),
-          h('button', { style: S.btnSmall, onClick: () => onAuthorize(item.id, !item.authorized) },
-            item.authorized ? '取消授权' : '授权'),
-          item.kind === 'ssh' && item.trusted
-            ? h('button', { style: S.btnSmall, onClick: () => onForget(item.id) }, '忘记指纹')
-            : null))
-    }
-
-    function ConfigList({ profiles, selectedId, onSelect, onNew }) {
+    function ConfigList({ profiles, selectedId, onSelect, onNew, onEdit, onDelete }) {
       return h('div', { style: S.card },
         h('div', { style: S.cardHead }, `部署配置 ${profiles.length}`),
         h('div', { style: { overflow: 'auto', padding: 6 } },
+          profiles.length === 0 ? h('div', { style: { padding: 12, opacity: 0.65, fontSize: 11.5 } }, '当前工作区还没有配置。') : null,
           profiles.map(profile => h('div', {
             key: profile.id,
-            style: { ...S.row, background: profile.id === selectedId ? 'rgba(37,99,235,.10)' : 'transparent' },
+            style: { ...S.row, background: profile.id === selectedId ? 'rgba(37,99,235,.10)' : 'transparent', flexWrap: 'wrap' },
             onClick: () => onSelect(profile.id),
           },
-          h('span', { style: { flex: 1 } }, profile.name),
+          h('span', { style: { flex: 1, minWidth: 105 } }, profile.name),
           h('span', { style: { ...S.chip, background: profile.env === 'prod' ? 'rgba(198,40,40,.15)' : 'rgba(127,127,127,.12)' } },
-            profile.env === 'prod' ? '生产' : '测试')))),
+            profile.env === 'prod' ? '生产' : '测试'),
+          h('button', { style: S.btnSmall, onClick: event => { event.stopPropagation(); onEdit(profile) } }, '编辑'),
+          h('button', { style: { ...S.btnSmall, color: '#c62828' }, onClick: event => { event.stopPropagation(); onDelete(profile) } }, '删除')))),
         h('div', { style: { padding: 6, borderTop: `1px solid ${C.border}` } },
-          h('button', { style: { ...S.btn, width: '100%' }, onClick: onNew }, '＋ 新建配置')))
+          h('button', { style: { ...S.btn, width: '100%' }, onClick: onNew, disabled: !onNew }, '＋ 新增配置')))
     }
 
-    function HostList({ hosts, onAuthorize, onForget }) {
+    function HostList({ hosts, checks, checking, onProbe }) {
       return h('div', { style: { ...S.card, marginTop: 12 } },
-        h('div', { style: S.cardHead }, `主机与授权 ${hosts.length}`),
+        h('div', { style: S.cardHead }, '主机状态监控', h('span', { style: { marginLeft: 'auto', opacity: 0.6, fontSize: 10.5 } }, '仅检测连接，不执行部署')),
         h('div', { style: { overflow: 'auto', padding: 6 } },
-          hosts.map(item => h(HostRow, { key: item.id, item, onAuthorize, onForget }))))
+          hosts.length === 0 ? h('div', { style: { padding: 9, opacity: 0.65, fontSize: 11.5 } }, '当前工作区尚无已配置主机。') : null,
+          hosts.map(item => {
+            const result = checks[item.id]
+            const status = checking === item.id ? '检测中' : !result ? '未检测' : result.ok ? '可通信' : '不可通信'
+            const color = checking === item.id || (!result) ? '#b25e09' : result.ok ? '#0f9d58' : '#c62828'
+            const address = item.kind === 'ssh' ? `${item.host}:${item.port ?? 22}${hostSystemLabel(item)}` : `${item.infra} · ${item.asset}/${item.account}`
+            return h('div', { key: item.id, style: { padding: '7px 8px', borderBottom: `1px solid ${C.border}` } },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 12 } },
+                h('b', { style: { flex: 1 } }, item.name),
+                h('span', { style: { color, fontSize: 11, fontWeight: 600 } }, `● ${status}`)),
+              h('div', { style: { fontSize: 10.8, opacity: 0.65, margin: '2px 0 5px' } }, address,
+                result && result.checkedAt ? ` · ${new Date(result.checkedAt).toLocaleTimeString()}` : '',
+                result && result.error ? ` · ${result.error}` : ''),
+              h('button', { style: S.btnSmall, disabled: checking === item.id, onClick: () => onProbe(item.id) }, checking === item.id ? '正在检测…' : '检测通信'))
+          })))
+    }
+
+    function ConfigEditor({ draft, workspaces, infra, onChange, onSave, onCancel, busy, error }) {
+      const patch = value => onChange({ ...draft, ...value })
+      const profile = draft.profile
+      const host = draft.host
+      const patchProfile = value => patch({ profile: { ...profile, ...value } })
+      const patchHost = value => patch({ host: { ...host, ...value } })
+      const changeKind = value => {
+        const next = { ...draft, host: { ...host, kind: value, ...(value === 'jumpserver' ? { os: 'linux' } : {}) } }
+        if (value === 'jumpserver' && (profile.startCmd === 'start.bat' || !profile.startCmd)) {
+          next.profile = { ...profile, startCmd: './start.sh' }
+        }
+        onChange(next)
+      }
+      const changeOs = value => {
+        const next = { ...draft, host: { ...host, os: value } }
+        const defaultLike = !profile.startCmd || profile.startCmd === './start.sh' || profile.startCmd === 'start.bat'
+        if (defaultLike) next.profile = { ...profile, startCmd: value === 'windows' ? 'start.bat' : './start.sh' }
+        onChange(next)
+      }
+      const windowsHost = host.kind === 'ssh' && host.os === 'windows'
+      return h('div', { style: { ...S.card, overflow: 'auto', padding: 16 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14 } },
+          h('div', { style: { flex: 1 } },
+            h('div', { style: { fontWeight: 700, fontSize: 15 } }, draft.isNew ? '新增部署配置' : `编辑配置 · ${profile.name}`),
+            h('div', { style: { fontSize: 11, opacity: 0.65 } }, '配置保存在当前工作区，保存前不会影响部署')),
+          h('button', { style: S.btn, onClick: onCancel }, '取消'),
+          h('button', { style: S.primary, disabled: busy, onClick: onSave }, busy ? '保存中…' : '保存配置')),
+        error ? h('div', { style: { color: '#c62828', padding: '7px 9px', background: 'rgba(198,40,40,.08)', borderRadius: 6, marginBottom: 10, fontSize: 11.5 } }, error) : null,
+        h('div', { style: { ...S.section, padding: 0 } },
+          h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '1'), '工作区与基本信息'),
+          h('div', { style: S.grid2 },
+            h(Field, { label: '配置名称', value: profile.name, onChange: value => patchProfile({ name: value }), placeholder: '例如：订单服务测试环境' }),
+            h(Picker, { label: '工作区', value: profile.workspaceId, options: [...workspaces.map(workspace => ({ value: workspace.id, label: `${workspace.title} · ${workspace.path}` })), { value: '__unlinked__', label: '未关联工作区（手动填写目录）' }], onChange: value => {
+              const workspace = workspaces.find(item => item.id === value)
+              patch({ profile: { ...profile, workspaceId: value, projectRoot: workspace?.path ?? (value === '__unlinked__' ? profile.projectRoot : '') } })
+            } }),
+            h(Field, { label: '构建工作目录', value: profile.projectRoot, onChange: value => patchProfile({ projectRoot: value }), placeholder: '默认使用所选工作区路径' }),
+            h(Picker, { label: '环境', value: profile.env, options: [{ value: 'test', label: '测试' }, { value: 'prod', label: '生产（部署需确认）' }], onChange: value => patchProfile({ env: value }) }))),
+        h('div', { style: { ...S.section, padding: 0, marginTop: 14 } },
+          h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '2'), '连接方式'),
+          h('div', { style: S.grid2 },
+            h(Picker, { label: '连接方式', value: host.kind, options: [{ value: 'ssh', label: 'SSH 直连' }, { value: 'jumpserver', label: 'JumpServer 堡垒机' }], onChange: changeKind }),
+            h(Field, { label: '连接名称', value: host.name, onChange: value => patchHost({ name: value }), placeholder: profile.name || '主机/资产名称' }),
+            host.kind === 'ssh'
+              ? h(React.Fragment, null,
+                h(Picker, { label: '操作系统', value: host.os === 'windows' ? 'windows' : 'linux', options: [{ value: 'linux', label: 'Linux' }, { value: 'windows', label: 'Windows（OpenSSH Server）' }], onChange: changeOs }),
+                h(Field, { label: '服务器地址', value: host.host, onChange: value => patchHost({ host: value }), placeholder: '10.0.0.10' }),
+                h(Field, { label: 'SSH 端口', value: host.port, onChange: value => patchHost({ port: Number(value) || 22 }), placeholder: '22' }),
+                h(Field, { label: '登录用户名', value: host.username, onChange: value => patchHost({ username: value }), placeholder: 'deploy' }),
+                h(Field, { label: 'SSH 密码（保存时写入本机凭据库）', type: 'password', value: host.password ?? '', onChange: value => patchHost({ password: value }), placeholder: '新主机必填；编辑时留空沿用已保存密码' }),
+                h('div', { style: { gridColumn: '1 / -1', fontSize: 10.8, opacity: 0.65, marginTop: -4, marginBottom: 8 } }, '直接输入 SSH 密码即可；密码只保存到本机凭据库，部署配置自动关联，不需要设置凭据引用名。若此主机此前检测提示凭据缺失，请重新输入密码并保存。'))
+              : h(React.Fragment, null,
+                h(Picker, { label: '堡垒机实例', value: host.infra, options: infra.filter(item => item.kind === 'jumpserver').map(item => ({ value: item.name, label: `${item.name} · ${item.address}` })), onChange: value => patchHost({ infra: value }) }),
+                h(Field, { label: '堡垒机资产', value: host.asset, onChange: value => patchHost({ asset: value }), placeholder: '资产名称或地址' }),
+                h(Field, { label: '资产账号', value: host.account, onChange: value => patchHost({ account: value }), placeholder: 'deploy' }))),
+          h('div', { style: { ...S.hint, marginTop: 8 } }, windowsHost
+            ? 'Windows 走 SSH 直连：服务器需启用 OpenSSH Server。启动命令只填 .ps1 / .bat / .cmd 脚本路径（可相对远端目录），脚本负责在后台启动服务并返回。'
+            : '通信检测只确认连接是否建立，不会执行远端命令、自动授权或接受新 SSH 指纹。')),
+        h('div', { style: { ...S.section, padding: 0, marginTop: 14 } },
+          h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '3'), '构建与产物'),
+          (profile.build ?? []).map((step, index) => h('div', { key: index, style: S.cmd },
+            h('span', { style: { opacity: 0.5 } }, String(index + 1)),
+            h('input', { style: S.input, value: step.run ?? '', placeholder: 'mvn clean package -DskipTests', onChange: event => patchProfile({ build: profile.build.map((item, at) => at === index ? { ...item, run: event.target.value } : item) }) }),
+            h('button', { style: S.btnSmall, onClick: () => patchProfile({ build: profile.build.filter((_, at) => at !== index) }) }, '×'))),
+          h('button', { style: { ...S.btn, margin: '6px 0 10px' }, onClick: () => patchProfile({ build: [...(profile.build ?? []), { kind: 'command', run: '' }] }) }, '＋ 添加构建命令'),
+          h('div', { style: S.grid2 },
+            h(Field, { label: '产物路径', value: profile.artifact, onChange: value => patchProfile({ artifact: value }), placeholder: 'target/app.jar' }),
+            h(Field, { label: '环境变量（K=V，逗号分隔）', value: formatEnv(profile.envVars), onChange: value => patchProfile({ envVars: parseEnv(value) }), placeholder: 'JAVA_HOME=C:\\jdk-17' }))),
+        h('div', { style: { ...S.section, padding: 0, marginTop: 14 } },
+          h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '4'), '部署目标与验证'),
+          h('div', { style: S.grid3 },
+            h(Field, { label: '远端目录', value: profile.remoteDir, onChange: value => patchProfile({ remoteDir: value }), placeholder: windowsHost ? 'C:\\apps\\app' : '/opt/app' }),
+            h(Field, { label: '文件名', value: profile.fileName, onChange: value => patchProfile({ fileName: value }), placeholder: 'app.jar' }),
+            h(Field, { label: '分片大小（MB）', value: profile.chunkSizeMB, onChange: value => patchProfile({ chunkSizeMB: Number(value) || 0 }) }),
+            h(Field, { label: '启动命令', value: profile.startCmd, onChange: value => patchProfile({ startCmd: value }), placeholder: windowsHost ? 'start.bat 或 start.ps1' : './start.sh' }),
+            h(Field, { label: '进程关键字', value: profile.processKeyword, onChange: value => patchProfile({ processKeyword: value }), placeholder: 'app.jar' }),
+            h(Field, { label: '轮询超时（秒）', value: profile.pollTimeout, onChange: value => patchProfile({ pollTimeout: Number(value) || 0 }) }),
+            h(Picker, { label: '验证方式', value: profile.verify?.kind ?? 'process', options: [{ value: 'process', label: '新进程 PID' }, { value: 'port', label: '端口探活' }, { value: 'http', label: 'HTTP 探活' }], onChange: value => patchProfile({ verify: { ...(profile.verify ?? {}), kind: value } }) }),
+            profile.verify?.kind === 'http' ? h(Field, { label: '健康检查 URL', value: profile.verify.url, onChange: value => patchProfile({ verify: { ...profile.verify, url: value } }), placeholder: 'http://127.0.0.1:8080/health' }) : null,
+            profile.verify?.kind === 'port' ? h(Field, { label: '健康检查端口', value: profile.verify.port, onChange: value => patchProfile({ verify: { ...profile.verify, port: Number(value) || 0 } }), placeholder: '8080' }) : null)))
+    }
+
+    function ConfigSummary({ profile, host, authorized, onEdit, onAuthorize }) {
+      if (!profile) return h('div', { style: { ...S.card, padding: 24, display: 'grid', placeItems: 'center', textAlign: 'center' } },
+        h('div', null, h('div', { style: { fontSize: 22, opacity: 0.4 } }, '⇧'),
+          h('b', null, '当前工作区还没有部署配置'),
+          h('p', { style: { opacity: 0.65, fontSize: 11.5 } }, '点击左侧「新增配置」，选择 SSH 直连或 JumpServer，并填写构建与发布信息。')))
+      return h('div', { style: { ...S.card, overflow: 'auto', padding: 16 } },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          h('div', { style: { flex: 1 } }, h('div', { style: { fontSize: 15, fontWeight: 700 } }, profile.name),
+            h('div', { style: { fontSize: 11, opacity: 0.65 } }, `${host?.kind === 'ssh' ? 'SSH 直连' : 'JumpServer 堡垒机'}${hostSystemLabel(host)} · ${profile.env === 'prod' ? '生产' : '测试'}`)),
+          h('button', { style: S.btn, onClick: onEdit }, '编辑配置')),
+        h('div', { style: { ...S.section, marginTop: 16 } }, h('b', null, '工作区'), h('div', { style: { opacity: 0.7, marginTop: 4, fontSize: 11.5 } }, profile.projectRoot)),
+        h('div', { style: S.section }, h('b', null, '连接目标'), h('div', { style: { opacity: 0.7, marginTop: 4, fontSize: 11.5 } }, host ? host.kind === 'ssh' ? `${host.username || ''}@${host.host}:${host.port ?? 22}${hostSystemLabel(host)}` : `${host.infra} · ${host.asset}/${host.account}` : '未绑定连接')),
+        h('div', { style: S.section }, h('b', null, '构建与产物'), h('div', { style: { opacity: 0.7, marginTop: 4, fontSize: 11.5 } },
+          `${(profile.build ?? []).map(step => step.run).filter(Boolean).join(' → ') || '未设置构建命令'} · ${profile.artifact || '未指定产物'}`)),
+        h('div', { style: S.section }, h('b', null, '远端发布'), h('div', { style: { opacity: 0.7, marginTop: 4, fontSize: 11.5 } }, `${displayRemotePath(profile, host)} · ${profile.startCmd || '未设置启动命令'}`)),
+        h('div', { style: { ...S.section, borderBottom: 0 } },
+          h('b', null, '部署授权'),
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 } },
+            h('span', { style: { ...S.chip, background: authorized ? 'rgba(15,157,88,.15)' : 'rgba(198,40,40,.12)' } }, authorized ? '本会话已授权部署' : '本会话尚未授权部署'),
+            !authorized && host ? h('button', { style: S.btnSmall, onClick: () => onAuthorize(host.id, true) }, '授权本会话') : null),
+          h('div', { style: { opacity: 0.6, fontSize: 10.8, marginTop: 6 } }, '授权是独立的部署安全门槛；主机可通信并不代表已允许部署。')))
     }
 
     function RunHistory({ runs, expandedId, onToggle }) {
@@ -183,115 +301,11 @@ window.__ModuleLoader__.load({
         h('pre', { style: { ...S.log, maxHeight: 200 } }, log.join('\n') || '(暂无日志)'))
     }
 
-    function SectionBuild({ profile, onPatch, onBuildChange, onBuildAdd, onBuildRemove }) {
-      return h('div', { style: S.section },
-        h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '1'), '构建与产物'),
-        h('div', { style: S.hint }, '命令按顺序执行；产物必须唯一命中，命中多个会拒绝部署。'),
-        h('div', { style: S.lbl }, '构建命令序列'),
-        profile.build.map((step, index) => h('div', { key: index, style: S.cmd },
-          h('span', { style: { opacity: 0.5, fontSize: 11 } }, String(index + 1)),
-          h('input', {
-            style: S.input,
-            value: step.run ?? '',
-            placeholder: 'mvn clean package -DskipTests',
-            onChange: event => onBuildChange(index, event.target.value),
-          }),
-          h('button', { style: { ...S.btnSmall, border: 0 }, onClick: () => onBuildRemove(index) }, '×'))),
-        h('div', { style: { marginBottom: 10 } },
-          h('button', { style: S.btn, onClick: onBuildAdd }, '＋ 添加命令')),
-        h('div', { style: S.grid2 },
-          h(Field, { label: '产物路径（唯一）', value: profile.artifact, onChange: value => onPatch({ artifact: value }), placeholder: 'target/app.jar' }),
-          h(Field, { label: '构建工作目录', value: profile.projectRoot, onChange: value => onPatch({ projectRoot: value }), placeholder: 'D:\\work\\app' })),
-        h(Field, {
-          label: '构建环境变量（K=V，逗号分隔）',
-          value: formatEnv(profile.envVars),
-          onChange: value => onPatch({ envVars: parseEnv(value) }),
-          placeholder: 'JAVA_HOME=C:\\jdk-17',
-        }))
-    }
-
-    function SectionTransport({ profile, hosts, host, authorized, onPatch }) {
-      const detail = !host
-        ? '未绑定主机'
-        : host.kind === 'ssh'
-          ? `SSH ${host.username || ''}@${host.host}:${host.port ?? 22}`
-          : `资产 ${host.asset} · 账号 ${host.account}`
-      return h('div', { style: S.section },
-        h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '2'), '通道'),
-        h('div', { style: S.hint }, 'JumpServer 走一次性连接令牌，不保存目标机密码；SSH 直连无需堡垒机。'),
-        h(Picker, {
-          label: '主机',
-          value: profile.hostId,
-          options: hosts.map(item => ({ value: item.id, label: `${item.name}（${item.kind === 'ssh' ? 'SSH' : 'JumpServer'}）` })),
-          onChange: value => onPatch({ hostId: value }),
-        }),
-        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-          h('span', { style: S.chip }, detail),
-          host && host.kind === 'ssh'
-            ? h('span', { style: S.chip }, host.trusted ? `指纹 ${String(host.fingerprint || '').slice(0, 18)}…` : '指纹待确认')
-            : null,
-          h('span', { style: { ...S.chip, background: authorized ? 'rgba(15,157,88,.15)' : 'rgba(198,40,40,.15)' } },
-            authorized ? '本会话已授权' : '本会话未授权')))
-    }
-
-    function SectionRelease({ profile, onPatch }) {
-      return h('div', { style: S.section },
-        h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '3'), '发布'),
-        h('div', { style: S.hint }, '覆盖前自动保留 .bak.<时间戳>；上传先落临时文件再原子替换。'),
-        h('div', { style: S.grid3 },
-          h(Field, { label: '远端目录', value: profile.remoteDir, onChange: value => onPatch({ remoteDir: value }), placeholder: '/opt/app' }),
-          h(Field, { label: '文件名', value: profile.fileName, onChange: value => onPatch({ fileName: value }), placeholder: 'app.jar' }),
-          h(Field, { label: '分片大小（MB）', value: profile.chunkSizeMB, onChange: value => onPatch({ chunkSizeMB: Number(value) || 0 }) })),
-        h('div', { style: S.grid2 },
-          h(Field, { label: '启动脚本', value: profile.startCmd, onChange: value => onPatch({ startCmd: value }), placeholder: './start.sh' }),
-          h(Field, { label: '进程关键字', value: profile.processKeyword, onChange: value => onPatch({ processKeyword: value }), placeholder: 'app.jar' })))
-    }
-
-    function SectionVerify({ profile, onPatch }) {
-      const verify = profile.verify || { kind: 'process' }
-      return h('div', { style: S.section },
-        h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '4'), '验证'),
-        h('div', { style: S.hint }, '重启后必须出现「不在旧 PID 集合里」的新进程，否则判定失败。'),
-        h('div', { style: S.grid3 },
-          h(Picker, {
-            label: '方式',
-            value: verify.kind || 'process',
-            options: [
-              { value: 'process', label: '进程存活（新 PID）' },
-              { value: 'port', label: '端口探活' },
-              { value: 'http', label: 'HTTP 探活' },
-            ],
-            onChange: value => onPatch({ verify: { ...verify, kind: value } }),
-          }),
-          h(Field, { label: '轮询超时（秒）', value: profile.pollTimeout, onChange: value => onPatch({ pollTimeout: Number(value) || 0 }) }),
-          h(Field, {
-            label: verify.kind === 'http' ? 'HTTP 地址' : '端口',
-            value: verify.kind === 'http' ? (verify.url || '') : (verify.port || ''),
-            onChange: value => onPatch({ verify: verify.kind === 'http' ? { ...verify, url: value } : { ...verify, port: Number(value) || 0 } }),
-            placeholder: verify.kind === 'http' ? 'http://127.0.0.1:8080/health' : '8080',
-          })))
-    }
-
-    function SectionSafety({ profile, onPatch }) {
-      return h('div', { style: S.sectionLast },
-        h('div', { style: S.sectionTitle }, h('span', { style: S.idx }, '5'), '安全'),
-        h(Picker, {
-          label: '环境',
-          value: profile.env,
-          options: [{ value: 'test', label: '测试' }, { value: 'prod', label: '生产（需确认词）' }],
-          onChange: value => onPatch({ env: value }),
-        }),
-        h('div', { style: { fontSize: 11.5, opacity: 0.7 } },
-          profile.env === 'prod'
-            ? '生产部署会要求输入确认词，并保留 .bak 备份。'
-            : '测试环境部署无需确认词，仍会保留 .bak 备份。'))
-    }
-
-    function ProdConfirm({ profile, confirmText, onText, onCancel, onConfirm, busy }) {
+    function ProdConfirm({ profile, host, confirmText, onText, onCancel, onConfirm, busy }) {
       return h('div', { style: S.modalWrap },
         h('div', { style: S.modal },
           h('h3', { style: S.modalTitle }, '部署到生产环境'),
-          h('p', { style: S.modalText }, `将覆盖 ${profile.remoteDir}/${profile.fileName} 并重启服务，过程中会有短暂中断。`),
+          h('p', { style: S.modalText }, `将覆盖 ${displayRemotePath(profile, host)} 并重启服务，过程中会有短暂中断。`),
           h('div', { style: S.warnBox }, '生产环境部署会保留 .bak 备份，回滚需手动执行。'),
           h('div', { style: { marginBottom: 12 } },
             h('label', { style: S.lbl }, '输入确认词 DEPLOY-PROD'),
@@ -315,25 +329,30 @@ window.__ModuleLoader__.load({
     function DeployPage() {
       const [state, setState] = React.useState(null)
       const [selectedId, setSelectedId] = React.useState(null)
+      const [workspaceId, setWorkspaceId] = React.useState(null)
       const [preflight, setPreflight] = React.useState(null)
       const [error, setError] = React.useState('')
       const [busy, setBusy] = React.useState(false)
-      const [dirty, setDirty] = React.useState(false)
       const [dryRun, setDryRun] = React.useState(false)
       const [expandedRun, setExpandedRun] = React.useState(null)
       const [confirming, setConfirming] = React.useState(null)
       const [confirmText, setConfirmText] = React.useState('')
+      const [draft, setDraft] = React.useState(null)
+      const [draftChanged, setDraftChanged] = React.useState(false)
+      const [hostChecks, setHostChecks] = React.useState({})
+      const [checkingHost, setCheckingHost] = React.useState(null)
 
       const refresh = React.useCallback(async () => {
         try {
           const next = await api('/deploy/state')
-          setState(current => (dirty && current ? current : next))
+          setState(current => (draft && current ? current : next))
+          setWorkspaceId(current => current ?? (next.workspaces[0] && next.workspaces[0].id) ?? '__unlinked__')
           setSelectedId(id => id ?? (next.profiles[0] && next.profiles[0].id) ?? null)
           setError('')
         } catch (cause) {
           setError(String(cause.message || cause))
         }
-      }, [dirty])
+      }, [Boolean(draft)])
 
       React.useEffect(() => {
         refresh()
@@ -342,7 +361,7 @@ window.__ModuleLoader__.load({
       }, [refresh])
 
       React.useEffect(() => {
-        if (!selectedId) {
+        if (!selectedId || draft) {
           setPreflight(null)
           return
         }
@@ -353,62 +372,133 @@ window.__ModuleLoader__.load({
             if (alive) setPreflight({ ok: false, failed: ['预检'], checks: [{ name: '预检', status: 'fail', detail: String(cause.message || cause) }] })
           })
         return () => { alive = false }
-      }, [selectedId])
+      }, [selectedId, Boolean(draft)])
 
-      const profile = state && state.profiles.find(item => item.id === selectedId)
+      const workspaces = (state && state.workspaces) || []
+      const unlinked = (state && state.profiles || []).some(item => item.workspaceId === '__unlinked__')
+      const workspaceOptions = [...workspaces, ...(unlinked ? [{ id: '__unlinked__', title: '未关联工作区', path: '' }] : [])]
+      const workspaceProfiles = (state && state.profiles || []).filter(item => item.workspaceId === workspaceId)
+      const profile = workspaceProfiles.find(item => item.id === selectedId) || null
       const host = state && profile ? state.hosts.find(item => item.id === profile.hostId) : null
+      const monitorHosts = state ? state.hosts.filter(item => workspaceProfiles.some(profileItem => profileItem.hostId === item.id)) : []
       const authorized = Boolean(host && host.authorized)
       const running = state && state.runs.find(run => run.running && run.profileId === selectedId)
-      const lastRun = state && state.runs[0]
+      const profileRuns = state ? state.runs.filter(run => workspaceProfiles.some(profileItem => profileItem.id === run.profileId)) : []
+      const lastRun = profileRuns[0]
       const log = (running && running.logTail) || (lastRun && lastRun.logTail) || []
 
-      function patchProfile(patch) {
-        if (!state || !profile) return
-        setDirty(true)
-        setState({ ...state, profiles: state.profiles.map(item => (item.id === profile.id ? { ...item, ...patch } : item)) })
+      React.useEffect(() => {
+        if (!profile && workspaceProfiles.length > 0) setSelectedId(workspaceProfiles[0].id)
+        if (profile && profile.workspaceId !== workspaceId) setSelectedId(workspaceProfiles[0]?.id ?? null)
+      }, [workspaceId, workspaceProfiles.length, profile && profile.id])
+
+      function makeDraft(item = null) {
+        if (!state) return
+        const workspace = workspaces.find(value => value.id === workspaceId)
+        if (!item && !workspace && workspaceId !== '__unlinked__') {
+          setError('请先在 DSH 中创建或选择工作区。')
+          return
+        }
+        const priorHost = item ? state.hosts.find(value => value.id === item.hostId) : null
+        const nextProfile = item
+          ? JSON.parse(JSON.stringify(item))
+          : {
+              id: `p-${Date.now().toString(36)}`, name: '', workspaceId: workspace?.id ?? '__unlinked__', hostId: '', env: 'test',
+              projectRoot: workspace?.path ?? '', build: [], artifact: '', remoteDir: '', fileName: '', startCmd: './start.sh',
+              processKeyword: '', chunkSizeMB: 100, pollTimeout: 300, verify: { kind: 'process' }, envVars: {},
+            }
+        const nextHost = priorHost
+          ? JSON.parse(JSON.stringify(priorHost))
+          : { id: '', name: '', kind: 'ssh', os: 'linux', host: '', port: 22, username: '', credential: '', infra: state.infra?.find(value => value.kind === 'jumpserver')?.name ?? '', asset: '', account: '' }
+        setDraft({ isNew: !item, profile: nextProfile, host: nextHost })
+        setDraftChanged(false)
+        setError('')
       }
 
-      function newProfile() {
-        if (!state) return
-        const id = `p-${Date.now().toString(36)}`
-        setDirty(true)
-        setState({
-          ...state,
-          profiles: [...state.profiles, {
-            id,
-            name: '新配置',
-            hostId: (state.hosts[0] && state.hosts[0].id) || '',
-            env: 'test',
-            projectRoot: '',
-            build: [{ kind: 'command', run: 'mvn clean package -DskipTests' }],
-            artifact: 'target/app.jar',
-            remoteDir: '/opt/app',
-            fileName: 'app.jar',
-            startCmd: './start.sh',
-            processKeyword: 'app.jar',
-            chunkSizeMB: 100,
-            pollTimeout: 300,
-            verify: { kind: 'process' },
-          }],
-        })
-        setSelectedId(id)
+      function cancelDraft() {
+        if (draftChanged && !window.confirm('配置尚未保存，确定丢弃本次修改吗？')) return
+        setDraft(null)
+        setDraftChanged(false)
       }
 
-      async function save() {
-        if (!state) return
+      async function saveDraft() {
+        if (!state || !draft) return
+        const { profile: editedProfile, host: editedHost } = draft
+        if (!editedProfile.name.trim() || !editedProfile.workspaceId || !editedProfile.projectRoot.trim() || !editedProfile.artifact.trim() || !editedProfile.remoteDir.trim()) {
+          setError('请填写配置名称、工作区、构建目录、产物路径和远端目录。')
+          return
+        }
+        if (editedHost.kind === 'ssh' && !editedHost.host.trim()) {
+          setError('请填写 SSH 服务器地址。')
+          return
+        }
+        if (editedHost.kind === 'ssh' && !editedHost.password && !editedHost.credential) {
+          setError('请填写 SSH 密码。')
+          return
+        }
+        if (editedHost.kind === 'jumpserver' && (!editedHost.infra || !editedHost.asset || !editedHost.account)) {
+          setError('请选择堡垒机实例并填写资产和系统账号。')
+          return
+        }
+        if (editedHost.kind === 'ssh' && editedHost.os === 'windows') {
+          const startScript = String(editedProfile.startCmd || '').trim().replace(/^"(.*)"$/, '$1')
+          if (startScript && !/\.(ps1|bat|cmd)$/i.test(startScript)) {
+            setError('Windows 启动命令请填写 .ps1 / .bat / .cmd 脚本路径（可相对远端目录）。')
+            return
+          }
+        }
         setBusy(true)
         try {
+          let hostId = editedHost.id
+          const shared = hostId && state.profiles.some(item => item.id !== editedProfile.id && item.hostId === hostId)
+          if (!hostId || shared) hostId = `h-${Date.now().toString(36)}`
+          const savedHost = { ...editedHost, id: hostId, name: editedHost.name.trim() || editedProfile.name.trim() }
+          if (draft.isNew) savedHost.authorized = false
+          const hosts = state.hosts.some(item => item.id === hostId)
+            ? state.hosts.map(item => item.id === hostId ? savedHost : item)
+            : [...state.hosts, savedHost]
+          const savedProfile = { ...editedProfile, name: editedProfile.name.trim(), hostId, build: editedProfile.build ?? [], envVars: editedProfile.envVars ?? {} }
+          const profiles = state.profiles.some(item => item.id === savedProfile.id)
+            ? state.profiles.map(item => item.id === savedProfile.id ? savedProfile : item)
+            : [...state.profiles, savedProfile]
           const saved = await api('/deploy/state', {
             method: 'PUT',
-            body: JSON.stringify({ hosts: state.hosts, profiles: state.profiles, runs: state.runs }),
+            body: JSON.stringify({ hosts, profiles, runs: state.runs }),
           })
           setState(saved)
-          setDirty(false)
+          setWorkspaceId(savedProfile.workspaceId)
+          setSelectedId(savedProfile.id)
+          setDraft(null)
+          setDraftChanged(false)
           setError('')
         } catch (cause) {
           setError(String(cause.message || cause))
         } finally {
           setBusy(false)
+        }
+      }
+
+      async function deleteProfile(item) {
+        if (!window.confirm(`确定删除配置“${item.name}”吗？只删除此配置及其运行历史，不删除主机记录。`)) return
+        try {
+          const saved = await api(`/deploy/profiles/${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+          setState(saved)
+          setSelectedId(saved.profiles.find(value => value.workspaceId === workspaceId)?.id ?? null)
+          setError('')
+        } catch (cause) {
+          setError(String(cause.message || cause))
+        }
+      }
+
+      async function probeHost(hostId) {
+        setCheckingHost(hostId)
+        try {
+          const result = await api('/deploy/hosts/probe', { method: 'POST', body: JSON.stringify({ hostId }) })
+          setHostChecks(current => ({ ...current, [hostId]: result }))
+        } catch (cause) {
+          setHostChecks(current => ({ ...current, [hostId]: { ok: false, checkedAt: new Date().toISOString(), error: String(cause.message || cause) } }))
+        } finally {
+          setCheckingHost(null)
         }
       }
 
@@ -449,15 +539,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      async function forget(hostId) {
-        try {
-          setState(await api('/deploy/hosts/forget', { method: 'POST', body: JSON.stringify({ hostId }) }))
-          setError('')
-        } catch (cause) {
-          setError(String(cause.message || cause))
-        }
-      }
-
       async function rollback() {
         if (!profile) return
         setBusy(true)
@@ -472,42 +553,17 @@ window.__ModuleLoader__.load({
         }
       }
 
-      React.useEffect(() => {
-        if (!state) return undefined
-        const timer = setTimeout(() => {
-          if (dirty && state) save()
-        }, 1200)
-        return () => clearTimeout(timer)
-      }, [state, dirty])
-
-      const blocked = !profile || !authorized || !preflight || preflight.ok === false
+      const blocked = Boolean(draft || !profile || !authorized || !preflight || preflight.ok === false)
 
       return h('div', { style: S.app },
         h('div', { style: S.top },
-          h('strong', null, '部署管理'),
-          h('select', {
-            style: { ...S.input, width: 200 },
-            value: selectedId || '',
-            onChange: event => setSelectedId(event.target.value),
-          }, (state ? state.profiles : []).map(item => h('option', { key: item.id, value: item.id },
-            `${item.name} · ${item.env === 'prod' ? '生产' : '测试'}`))),
-          h('div', { style: { display: 'inline-flex', border: `1px solid ${C.border}`, borderRadius: 6, overflow: 'hidden' } },
-            ['test', 'prod'].map(env => h('button', {
-              key: env,
-              style: {
-                border: 0,
-                padding: '0 12px',
-                height: 28,
-                font: 'inherit',
-                fontSize: 12,
-                cursor: 'pointer',
-                background: profile && profile.env === env ? 'rgba(37,99,235,.12)' : 'transparent',
-                color: 'inherit',
-                fontWeight: profile && profile.env === env ? 600 : 400,
-              },
-              onClick: () => patchProfile({ env }),
-            }, env === 'prod' ? '生产' : '测试'))),
-          h('span', { style: S.chip }, host ? `${host.kind === 'ssh' ? 'SSH' : 'JumpServer'} · ${host.name}` : '未绑定主机'),
+          h('strong', null, '一键部署'),
+          h('label', { style: { fontSize: 11, opacity: 0.7 } }, '工作区'),
+          h('select', { style: { ...S.input, width: 250 }, value: workspaceId ?? '', onChange: event => { setWorkspaceId(event.target.value); setSelectedId(null); setDraft(null) } },
+            workspaceOptions.length ? workspaceOptions.map(item => h('option', { key: item.id, value: item.id }, item.title)) : h('option', { value: '', disabled: true }, 'DSH 暂无工作区')),
+          h('select', { style: { ...S.input, width: 220 }, value: selectedId || '', onChange: event => setSelectedId(event.target.value), disabled: workspaceProfiles.length === 0 },
+            workspaceProfiles.length ? workspaceProfiles.map(item => h('option', { key: item.id, value: item.id }, `${item.name} · ${item.env === 'prod' ? '生产' : '测试'}`)) : h('option', { value: '' }, '暂无部署配置')),
+          h('span', { style: S.chip }, host ? `${host.kind === 'ssh' ? 'SSH 直连' : 'JumpServer'}${hostSystemLabel(host)} · ${host.name}` : '未选择配置'),
           preflight ? h('span', {
             style: { ...S.chip, background: preflight.ok ? 'rgba(15,157,88,.15)' : 'rgba(198,40,40,.15)' },
           }, preflight.ok ? '预检通过' : '预检未通过') : null,
@@ -516,50 +572,40 @@ window.__ModuleLoader__.load({
           h('label', { style: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, opacity: 0.8 } },
             h('input', { type: 'checkbox', checked: dryRun, onChange: event => setDryRun(event.target.checked) }),
             'dry-run'),
-          h('button', { style: S.btn, onClick: save, disabled: busy || !dirty }, '保存'),
-          h('button', { style: S.btn, onClick: rollback, disabled: busy || !authorized }, '回滚'),
+          h('button', { style: S.btn, onClick: rollback, disabled: busy || !authorized || !profile }, '回滚'),
           h('button', { style: S.primary, onClick: onDeploy, disabled: busy || blocked },
             profile && profile.env === 'prod' ? '部署到生产' : '一键部署')),
 
         h('div', { style: S.body },
           h('div', { style: { display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'auto' } },
             h(ConfigList, {
-              profiles: state ? state.profiles : [],
+              profiles: workspaceProfiles,
               selectedId,
               onSelect: setSelectedId,
-              onNew: newProfile,
+              onNew: workspaceId ? () => makeDraft() : null,
+              onEdit: makeDraft,
+              onDelete: deleteProfile,
             }),
             h(HostList, {
-              hosts: state ? state.hosts : [],
-              onAuthorize: authorize,
-              onForget: forget,
+              hosts: monitorHosts,
+              checks: hostChecks,
+              checking: checkingHost,
+              onProbe: probeHost,
             })),
 
-          h('div', { style: { ...S.card, overflow: 'auto' } },
-            !profile ? h('div', { style: { padding: 16, opacity: 0.7 } }, '还没有配置，点左侧「新建配置」开始。') : null,
-            profile ? h('div', null,
-              h(SectionBuild, {
-                profile,
-                onPatch: patchProfile,
-                onBuildChange: (index, run) => patchProfile({
-                  build: profile.build.map((step, at) => (at === index ? { ...step, run } : step)),
-                }),
-                onBuildAdd: () => patchProfile({ build: [...profile.build, { kind: 'command', run: '' }] }),
-                onBuildRemove: index => patchProfile({ build: profile.build.filter((_, at) => at !== index) }),
-              }),
-              h(SectionTransport, { profile, hosts: state ? state.hosts : [], host, authorized, onPatch: patchProfile }),
-              h(SectionRelease, { profile, onPatch: patchProfile }),
-              h(SectionVerify, { profile, onPatch: patchProfile }),
-              h(SectionSafety, { profile, onPatch: patchProfile })) : null),
+          draft
+            ? h(ConfigEditor, { draft, workspaces, infra: state?.infra ?? [], onChange: value => { setDraft(value); setDraftChanged(true) }, onSave: saveDraft, onCancel: cancelDraft, busy, error })
+            : h(ConfigSummary, { profile, host, authorized, onEdit: () => profile && makeDraft(profile), onAuthorize: authorize }),
 
           h('div', { style: { display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 } },
             h(Preflight, { preflight }),
             h(RunPanel, { running, lastRun, log }),
-            h(RunHistory, { runs: state ? state.runs : [], expandedId: expandedRun, onToggle: id => setExpandedRun(expandedRun === id ? null : id) }))),
+            h(RunHistory, { runs: profileRuns, expandedId: expandedRun, onToggle: id => setExpandedRun(expandedRun === id ? null : id) }))),
 
         confirming
           ? h(ProdConfirm, {
             profile: confirming,
+            host: state.hosts.find(item => item.id === confirming.hostId) ?? null,
             confirmText,
             busy,
             onText: setConfirmText,
@@ -571,7 +617,7 @@ window.__ModuleLoader__.load({
 
     function PanelIcon() {
       // The panellist row draws the label itself; the component supplies the glyph.
-      return h('span', { style: { display: 'inline-flex', alignItems: 'center' }, title: '部署管理' },
+      return h('span', { style: { display: 'inline-flex', alignItems: 'center' }, title: '一键部署' },
         h('span', { 'aria-hidden': true, style: { fontSize: 14 } }, '⇪'))
     }
 
@@ -582,7 +628,7 @@ window.__ModuleLoader__.load({
         const disposers = []
         disposers.push(slots.inject('main', () => slots.register({ name: 'main', key: PANEL_ID }, DeployPage)))
         disposers.push(slots.inject('sidebar.panellist', () => slots.register({
-          name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: () => '部署',
+          name: 'sidebar.panellist', id: PANEL_ID, order: PANEL_ORDER, label: () => '一键部署',
         }, PanelIcon)))
         return () => { for (const dispose of disposers) { try { dispose() } catch {} } }
       },

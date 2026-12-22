@@ -1,6 +1,6 @@
 # dsh-deploy
 
-给 DeepSeek Harness 用的**通用部署插件**：把「构建 → 打包 → 上传 → 备份 → 重启 → 验证」做成一条可配置的流水线，既能直连 SSH，也能经 JumpServer（连接令牌，不需要访问密钥）。
+给 DeepSeek Harness 用的**通用部署插件**：把「构建 → 打包 → 上传 → 备份 → 重启 → 验证」做成一条可配置的流水线，既能直连 SSH（Linux 或 Windows OpenSSH Server），也能经 JumpServer（连接令牌，不需要访问密钥）。
 
 插件本身不含任何项目信息：项目怎么构建、产物是什么、传到哪、怎么重启，全部写在项目自己的 `.dsh/deploy.json` 里。
 
@@ -8,10 +8,18 @@
 
 | 工具 | 作用 |
 |---|---|
-| `deploy_targets` | 列出项目的 profile 和它引用的 infra 实例 |
-| `deploy_plan` | 只读预览：会跑哪些命令、产物是谁、传到哪、走哪条通道 |
-| `deploy_run` | 真执行：构建 → 哈希 → 上传 → `.bak.<时间戳>` → 重启 → 轮询新进程 |
+| `deploy_targets` | 列出**当前 DSH 工作区**在「部署管理」页绑定的 profile（环境、主机、授权状态），只读 |
+| `deploy_plan` | 只读预览：按当前工作区 + `env`（默认 `test`）解析唯一 profile，列出构建命令、产物、目标、授权与激活步骤 |
+| `deploy_run` | 一键部署：按当前工作区 + `env` 解析 → 主机授权/生产确认门禁 → 构建 → 哈希 → 上传 → `.bak.<时间戳>` → 重启 → 轮询新进程；结果记入页面历史 |
 | `deploy_status` | 最近一次运行的结果与日志尾部 |
+
+### 一键部署解析规则（工具侧）
+
+- 工作区来源：`exec.sessionId` 在 DSH `workspaceRegistry` 中的工作区记录（可用显式 `project` 根目录覆盖）。
+- profile 来源：`$DSH_HOME/deploy/page.json` 中绑定该工作区的 profile（`workspaceId` 精确匹配，旧配置按 `projectRoot` 规范路径匹配；未绑定工作区的 profile 不参与）。
+- 环境：`env` 省略时默认 `test`；`prod` 必须显式传 `env="prod"`，且只有用户明确要求生产部署时才传 `confirm="prod"`。
+- 失败即停：工作区无配置、环境无匹配、同环境多个配置都报错并给出可操作提示，不会取第一个或跨工作区借用。
+- 与页面一致的门禁：主机未授权（页面「授权本会话部署」）拒绝执行；生产 profile 未带 `confirm="prod"` 拒绝执行。
 
 ## 配置
 
@@ -48,7 +56,9 @@
 
 **JumpServer 只需要 Web 会话 Cookie**：登录堡垒机后在开发者工具里复制 `jms_sessionid` 与 `jms_csrftoken`。会话过期时工具会明确报 `SESSION_EXPIRED`，重新复制即可——不会静默失败，也不需要访问密钥。
 
-### 3. 项目级：`<project>/.dsh/deploy.json`
+### 3. 项目级（旧）：`<project>/.dsh/deploy.json`
+
+> 一键部署的工具路径与「部署管理」页统一以 `page.json` 中绑定工作区的 profile 为准；本节的 `.dsh/deploy.json` 仅保留给直接调用引擎/旧脚本的场景，工具不再读取它。
 
 ```jsonc
 {
@@ -146,6 +156,45 @@ curl -s http://127.0.0.1:61196/deploy/state | head -c 300   # 应返回 hosts/pr
   "runs": []
 }
 ```
+
+### Windows 主机（SSH 直连）
+
+主机表单选择「SSH 直连」后，把「操作系统」设为 **Windows**；服务器需启用
+OpenSSH Server（提供 SSH 命令执行与 SFTP）以及 Windows PowerShell 5.1。
+
+```jsonc
+{
+  "hosts": [
+    { "id": "h1", "name": "win-app", "kind": "ssh", "os": "windows",
+      "host": "10.0.0.30", "port": 22, "username": "deploy", "credential": "deploy/ssh-h1" }
+  ],
+  "profiles": [
+    { "id": "p1", "name": "win-app · 测试", "hostId": "h1", "env": "test",
+      "build": [{ "kind": "command", "run": "mvn clean package -DskipTests" }],
+      "artifact": "target/demo-app.jar",
+      "remoteDir": "C:\\apps\\demo", "fileName": "demo-app.jar",
+      "startCmd": "start.ps1", "processKeyword": "demo-app.jar",
+      "pollTimeout": 300, "verify": { "kind": "process" } }
+  ]
+}
+```
+
+- **启动脚本**：`startCmd` 只填真实脚本路径，支持 `.ps1`、`.bat`、`.cmd`；相对路径按
+  `remoteDir` 解析。脚本自己负责停止旧进程并在后台启动新进程后返回，工具会等待脚本
+  退出，再轮询「进程关键字」匹配的新 PID（不在重启前 PID 集合中）。
+- **Windows 远程命令**：全部通过 `powershell.exe -EncodedCommand`（参数以 base64
+  传入）执行，不依赖 SSH 默认 shell，也不拼接 cmd/PowerShell 引号。目录创建、备份
+  `.bak.<yyyyMMddHHmmss>`、暂存文件替换、SHA-256 校验、进程查询、端口/HTTP 探活、
+  回滚都使用 Windows 原生接口（`Get-FileHash`、`Win32_Process`、`TcpClient`、
+  `HttpWebRequest` 等）。
+- **上传**：先上传到 `<远端文件>.uploading`（分片时是 `.partNNN` 再合并），校验
+  SHA-256 后用 `Move-Item -Force` 替换到最终位置。SFTP 路径优先使用 Windows
+  OpenSSH 的 `/C:/...` 写法，旧版本不支持时对 `NO_SUCH_FILE`/`BAD_MESSAGE` 回退到
+  `C:/...`。
+- **范围限制**：Windows 仅支持 **SSH 直连**；JumpServer 的 Windows 资产不在支持
+  范围内（配置校验会拒绝）。启动脚本不接收命令行参数，需要参数时在脚本内部处理。
+- **验证**：已用本机 Windows PowerShell 5.1 真实执行生成的命令与完整引擎流程
+  （本机文件传输替身）；尚未在真实远端 Windows OpenSSH 服务器上做过端到端部署。
 
 页面 API（挂在宿主的 Web 服务器上）：
 
